@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Lô Tô Online - Chơi lô tô trực tuyến có giọng đọc, nhạc xổ số, bạn bè, nhắn tin và khoảnh khắc.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Lô Tô Online">
+  <link rel="apple-touch-icon" href="favicon.svg">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg"/>
+
+  <title>Lô Tô Online</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(180deg, #FFFFFF 0%, #F4F7FB 55%, #ECFDF5 100%);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+    #loto-splash {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(180deg, #FFFFFF 0%, #F4F7FB 55%, #ECFDF5 100%);
+      z-index: 99999;
+      transition: opacity 0.45s ease, transform 0.45s ease;
+    }
+    #loto-splash.hide {
+      opacity: 0;
+      transform: scale(1.04);
+      pointer-events: none;
+    }
+    .logo-wrap {
+      position: relative;
+      width: 120px;
+      height: 120px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .logo-ring {
+      position: absolute;
+      inset: -10px;
+      border-radius: 50%;
+      border: 4px solid transparent;
+      border-top-color: #0F766E;
+      border-right-color: #F59E0B;
+      animation: spin 1.2s linear infinite;
+    }
+    .logo-ball {
+      width: 108px;
+      height: 108px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 32% 28%, #34D399, #0F766E 52%, #0284C7);
+      border: 4px solid #FBBF24;
+      box-shadow: 0 14px 36px rgba(15, 118, 110, 0.32);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      animation: floatBall 1.8s ease-in-out infinite;
+    }
+    .logo-inner {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 32px;
+      font-weight: 900;
+      color: #0F766E;
+      letter-spacing: -1px;
+    }
+    .splash-title {
+      margin-top: 22px;
+      font-size: 26px;
+      font-weight: 900;
+      letter-spacing: 2px;
+      background: linear-gradient(90deg, #0F766E, #0284C7, #F59E0B);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .splash-sub {
+      margin-top: 6px;
+      font-size: 13.5px;
+      color: #64748B;
+      font-weight: 600;
+    }
+    .balls-loader {
+      margin-top: 24px;
+      display: flex;
+      gap: 10px;
+    }
+    .mini-ball {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.14);
+      animation: jump 0.9s ease-in-out infinite;
+    }
+    .mini-ball:nth-child(1) { background: linear-gradient(135deg, #0F766E, #10B981); animation-delay: 0s; }
+    .mini-ball:nth-child(2) { background: linear-gradient(135deg, #F59E0B, #EA580C); animation-delay: 0.15s; }
+    .mini-ball:nth-child(3) { background: linear-gradient(135deg, #0284C7, #4F46E5); animation-delay: 0.3s; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes floatBall {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-7px); }
+    }
+    @keyframes jump {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-10px); }
+    }
+  </style>
+</head>
+<body>
+  <div id="loto-splash">
+    <div class="logo-wrap">
+      <div class="logo-ring"></div>
+      <div class="logo-ball"><div class="logo-inner">88</div></div>
+    </div>
+    <div class="splash-title">LÔ TÔ ONLINE</div>
+    <div class="splash-sub">Đang khởi động sảnh lô tô...</div>
+    <div class="balls-loader">
+      <div class="mini-ball">18</div>
+      <div class="mini-ball">68</div>
+      <div class="mini-ball">88</div>
+    </div>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      const el = document.getElementById('loto-splash');
+      if (el) {
+        el.classList.add('hide');
+        setTimeout(() => el.remove(), 500);
+      }
+    });
+  </script>
+  <script>
+    (function () {
+      let currentAudio = null;
+      let audioQueue = [];
+      let speakTimer = null;
+      let speakToken = 0;
+      let audioCtx = null;
+      let musicTimer = null;
+      let musicPlaying = false;
+      let musicStep = 0;
+
+      function getCtx() {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function playTone(freq, start, dur, type, vol) {
+        const ctx = getCtx();
+        if (!ctx) return;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type || 'triangle';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(vol || 0.08, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + dur + 0.02);
+      }
+
+      // Nhạc nền xổ số kịch tính (vòng giai điệu rộn ràng kiểu quay số kiến thiết)
+      const melody = [
+        523.25, 659.25, 783.99, 659.25, 880.00, 783.99, 659.25, 587.33,
+        523.25, 659.25, 783.99, 1046.5, 987.77, 880.00, 783.99, 0,
+        698.46, 880.00, 783.99, 659.25, 587.33, 659.25, 783.99, 523.25,
+        587.33, 698.46, 783.99, 987.77, 1046.5, 0, 783.99, 0
+      ];
+      const bass = [
+        130.81, 196.00, 130.81, 196.00, 174.61, 130.81, 146.83, 196.00
+      ];
+
+      function startLotteryMusic() {
+        if (musicPlaying) return;
+        const ctx = getCtx();
+        if (!ctx) return;
+        musicPlaying = true;
+        musicStep = 0;
+        musicTimer = setInterval(() => {
+          if (!musicPlaying) return;
+          const now = ctx.currentTime;
+          const m = melody[musicStep % melody.length];
+          const b = bass[Math.floor(musicStep / 2) % bass.length];
+          if (m > 0) playTone(m, now, 0.22, 'triangle', 0.045);
+          if (musicStep % 2 === 0) playTone(b, now, 0.34, 'sine', 0.06);
+          // Nhịp trống nhẹ kịch tính
+          if (musicStep % 4 === 0) playTone(95, now, 0.09, 'sine', 0.07);
+          musicStep++;
+        }, 230);
+      }
+
+      function stopLotteryMusic() {
+        musicPlaying = false;
+        if (musicTimer) {
+          clearInterval(musicTimer);
+          musicTimer = null;
+        }
+      }
+
+      // Tiếng trống rao lô tô (tùng-tùng-cắc!)
+      function playDrumRoll() {
+        const ctx = getCtx();
+        if (!ctx) return;
+        const t = ctx.currentTime;
+        playTone(130, t, 0.12, 'sine', 0.14);
+        playTone(155, t + 0.13, 0.12, 'sine', 0.14);
+        playTone(220, t + 0.26, 0.18, 'triangle', 0.12);
+      }
+
+      // Tiếng kèn chiến thắng khi có người KINH
+      function playWinFanfare() {
+        const ctx = getCtx();
+        if (!ctx) return;
+        const t = ctx.currentTime;
+        const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5];
+        const times = [0, 0.12, 0.24, 0.38, 0.56, 0.70];
+        notes.forEach((n, i) => playTone(n, t + times[i], i === 5 ? 0.55 : 0.16, 'triangle', 0.13));
+      }
+
+      // Tiếng ting thông báo tin nhắn mới
+      function playNotifyBeep() {
+        const ctx = getCtx();
+        if (!ctx) return;
+        const t = ctx.currentTime;
+        playTone(880, t, 0.11, 'sine', 0.09);
+        playTone(1318.5, t + 0.11, 0.18, 'sine', 0.09);
+      }
+
+      function stopVi() {
+        speakToken++;
+        if (speakTimer) {
+          clearTimeout(speakTimer);
+          speakTimer = null;
+        }
+        audioQueue = [];
+        if (currentAudio) {
+          try {
+            currentAudio.onended = null;
+            currentAudio.onerror = null;
+            currentAudio.pause();
+            currentAudio.removeAttribute('src');
+            currentAudio.load();
+          } catch (e) {}
+          currentAudio = null;
+        }
+        if ('speechSynthesis' in window) {
+          try { window.speechSynthesis.cancel(); } catch (e) {}
+        }
+      }
+
+      function findViVoice(gender) {
+        if (!('speechSynthesis' in window)) return null;
+        const voices = window.speechSynthesis.getVoices() || [];
+        const viVoices = voices.filter(v =>
+          (v.lang || '').toLowerCase().startsWith('vi') ||
+          (v.name || '').toLowerCase().includes('vietnam')
+        );
+        if (viVoices.length === 0) return null;
+        if (gender === 'male') {
+          return viVoices.find(v => /nam|minh|male|an\b/i.test(v.name)) || viVoices[viVoices.length - 1];
+        }
+        return viVoices.find(v => /hoai|my|linh|nu|female/i.test(v.name)) || viVoices[0];
+      }
+
+      function playChunkWithFallback(chunk, gender, rate, token, onDone) {
+        if (token !== speakToken) return;
+        const isMale = gender === 'male';
+        const urls = [
+          'https://translate.google.com/translate_tts?ie=UTF-8&tl=vi&client=gtx&q=' + encodeURIComponent(chunk),
+          'https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=vi&client=gtx&q=' + encodeURIComponent(chunk),
+          'https://translate.google.com/translate_tts?ie=UTF-8&tl=vi&client=tw-ob&q=' + encodeURIComponent(chunk)
+        ];
+        let idx = 0;
+
+        function tryNext() {
+          if (token !== speakToken) return;
+          if (idx >= urls.length) {
+            onDone();
+            return;
+          }
+          const audio = new Audio();
+          audio.referrerPolicy = 'no-referrer';
+          audio.src = urls[idx++];
+          try {
+            audio.preservesPitch = false;
+            audio.mozPreservesPitch = false;
+            audio.webkitPreservesPitch = false;
+          } catch (e) {}
+          const baseRate = Math.max(0.85, Math.min(1.25, 0.78 + (rate || 0.5) * 0.45));
+          audio.playbackRate = isMale ? Math.max(0.76, baseRate * 0.85) : Math.min(1.28, baseRate * 1.07);
+          currentAudio = audio;
+          audio.onended = () => {
+            if (token === speakToken) onDone();
+          };
+          audio.onerror = () => {
+            if (token === speakToken) tryNext();
+          };
+          audio.play().catch(() => {
+            if (token === speakToken) tryNext();
+          });
+        }
+        tryNext();
+      }
+
+      function playNextChunk(gender, rate, token) {
+        if (token !== speakToken) return;
+        if (audioQueue.length === 0) {
+          currentAudio = null;
+          return;
+        }
+        const chunk = audioQueue.shift();
+        playChunkWithFallback(chunk, gender, rate, token, () => playNextChunk(gender, rate, token));
+      }
+
+      function speakVi(text, rate, pitch, gender, withDrum) {
+        stopVi();
+        if (!text) return;
+        const myToken = speakToken;
+        if (withDrum) playDrumRoll();
+
+        const startSpeak = () => {
+          if (myToken !== speakToken) return;
+          const viVoice = findViVoice(gender);
+          if (viVoice) {
+            const u = new SpeechSynthesisUtterance(text);
+            u.voice = viVoice;
+            u.lang = 'vi-VN';
+            u.rate = Math.max(0.7, Math.min(1.5, (rate || 0.5) * 1.9));
+            u.pitch = gender === 'male'
+              ? Math.max(0.65, (pitch || 1.0) * 0.82)
+              : Math.min(1.45, (pitch || 1.0) * 1.12);
+            window.speechSynthesis.speak(u);
+            return;
+          }
+          const parts = text.match(/[^.!?,;]+[.!?,;]?/g) || [text];
+          audioQueue = [];
+          let buf = '';
+          for (const p of parts) {
+            const s = p.trim();
+            if (!s) continue;
+            if ((buf + ' ' + s).length < 95) {
+              buf = buf ? (buf + ' ' + s) : s;
+            } else {
+              if (buf) audioQueue.push(buf);
+              buf = s;
+            }
+          }
+          if (buf) audioQueue.push(buf);
+          playNextChunk(gender || 'female', rate || 0.5, myToken);
+        };
+
+        if (withDrum) {
+          speakTimer = setTimeout(startSpeak, 340);
+        } else {
+          startSpeak();
+        }
+      }
+
+      // Rạp chiếu nhạc: 6 giai điệu tổng hợp mượt mà, không bao giờ lỗi link
+      let theaterTimer = null;
+      let theaterStep = 0;
+      const theaterTracks = {
+        xoso: {
+          tempo: 220, type: 'triangle', vol: 0.06,
+          notes: [523.25, 659.25, 783.99, 659.25, 880, 783.99, 659.25, 587.33, 523.25, 659.25, 783.99, 1046.5, 987.77, 880, 783.99, 0]
+        },
+        xuan: {
+          tempo: 260, type: 'sine', vol: 0.08,
+          notes: [523.25, 587.33, 659.25, 783.99, 880, 783.99, 659.25, 587.33, 659.25, 783.99, 880, 1046.5, 880, 783.99, 659.25, 523.25]
+        },
+        piano: {
+          tempo: 420, type: 'sine', vol: 0.07,
+          notes: [261.63, 329.63, 392, 523.25, 493.88, 392, 329.63, 293.66, 349.23, 440, 523.25, 659.25, 587.33, 440, 392, 329.63]
+        },
+        lofi: {
+          tempo: 380, type: 'triangle', vol: 0.055,
+          notes: [293.66, 349.23, 440, 523.25, 493.88, 440, 349.23, 0, 261.63, 329.63, 392, 493.88, 440, 392, 329.63, 0]
+        },
+        danca: {
+          tempo: 300, type: 'sine', vol: 0.075,
+          notes: [392, 440, 523.25, 587.33, 659.25, 587.33, 523.25, 440, 392, 523.25, 587.33, 783.99, 659.25, 587.33, 523.25, 392]
+        },
+        sleep: {
+          tempo: 560, type: 'sine', vol: 0.05,
+          notes: [220, 261.63, 329.63, 392, 329.63, 261.63, 246.94, 293.66, 349.23, 440, 349.23, 293.66]
+        },
+        disco128: {
+          tempo: 234, type: 'sawtooth', vol: 0.045,
+          notes: [329.63, 392, 440, 523.25, 493.88, 440, 392, 329.63, 293.66, 349.23, 440, 587.33, 523.25, 440, 392, 440]
+        }
+      };
+
+      function playDjSfx(kind) {
+        const ctx = getCtx();
+        if (!ctx) return;
+        const t = ctx.currentTime;
+        if (kind === 'airhorn') {
+          [440, 554.37, 659.25].forEach(f => playTone(f, t, 0.35, 'sawtooth', 0.08));
+          [440, 554.37, 659.25].forEach(f => playTone(f, t + 0.18, 0.45, 'sawtooth', 0.08));
+        } else if (kind === 'drop') {
+          playTone(160, t, 0.15, 'sine', 0.16);
+          playTone(110, t + 0.15, 0.18, 'sine', 0.18);
+          playTone(65, t + 0.32, 0.35, 'sine', 0.22);
+        } else {
+          playTone(740, t, 0.08, 'triangle', 0.1);
+          playTone(987, t + 0.08, 0.12, 'triangle', 0.1);
+        }
+      }
+
+      function startTheaterTrack(id) {
+        stopLotteryMusic();
+        stopTheaterTrack();
+        const tr = theaterTracks[id] || theaterTracks.piano;
+        const ctx = getCtx();
+        if (!ctx) return;
+        theaterStep = 0;
+        theaterTimer = setInterval(() => {
+          const now = ctx.currentTime;
+          const n = tr.notes[theaterStep % tr.notes.length];
+          if (n > 0) {
+            playTone(n, now, (tr.tempo / 1000) * 1.15, tr.type, tr.vol);
+            if (theaterStep % 4 === 0) {
+              playTone(n / 2, now, (tr.tempo / 1000) * 1.8, 'sine', tr.vol * 0.65);
+            }
+          }
+          theaterStep++;
+        }, tr.tempo);
+      }
+
+      function stopTheaterTrack() {
+        if (theaterTimer) {
+          clearInterval(theaterTimer);
+          theaterTimer = null;
+        }
+      }
+
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.getVoices();
+      }
+      window.speakVi = speakVi;
+      window.stopVi = stopVi;
+      window.startLotteryMusic = startLotteryMusic;
+      window.stopLotteryMusic = stopLotteryMusic;
+      window.playWinFanfare = playWinFanfare;
+      window.playNotifyBeep = playNotifyBeep;
+      window.startTheaterTrack = startTheaterTrack;
+      window.stopTheaterTrack = stopTheaterTrack;
+      window.playDjSfx = playDjSfx;
+      window.openExternalUrl = function (url) {
+        try { window.open(url, '_blank', 'noopener,noreferrer'); } catch (e) {}
+      };
+
+      // ================= WebRTC Voice Chat Engine cho phòng Lô Tô =================
+      const voicePeers = {};
+      const voiceAudios = {};
+      let localVoiceStream = null;
+      let voiceSignalCallback = null;
+      const rtcConfig = {
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' },
+          { urls: 'stun:stun2.l.google.com:19302' }
+        ]
+      };
+
+      function emitVoiceSignal(toUid, type, payloadStr) {
+        if (typeof voiceSignalCallback === 'function') {
+          try { voiceSignalCallback(toUid, type, payloadStr); } catch (e) {}
+        }
+      }
+
+      function createVoicePeer(peerUid) {
+        if (voicePeers[peerUid]) return voicePeers[peerUid];
+        const pc = new RTCPeerConnection(rtcConfig);
+        voicePeers[peerUid] = pc;
+
+        if (localVoiceStream) {
+          localVoiceStream.getTracks().forEach(track => pc.addTrack(track, localVoiceStream));
+        } else {
+          try { pc.addTransceiver('audio', { direction: 'recvonly' }); } catch (e) {}
+        }
+
+        pc.onicecandidate = (ev) => {
+          if (ev.candidate) {
+            emitVoiceSignal(peerUid, 'ice', JSON.stringify(ev.candidate));
+          }
+        };
+
+        pc.ontrack = (ev) => {
+          let audioEl = voiceAudios[peerUid];
+          if (!audioEl) {
+            audioEl = document.createElement('audio');
+            audioEl.autoplay = true;
+            audioEl.playsInline = true;
+            audioEl.style.display = 'none';
+            document.body.appendChild(audioEl);
+            voiceAudios[peerUid] = audioEl;
+          }
+          audioEl.srcObject = ev.streams[0];
+          audioEl.play().catch(() => {});
+        };
+
+        return pc;
+      }
+
+      window.lotoVoice = {
+        setSignalHandler: function (cb) {
+          voiceSignalCallback = cb;
+        },
+        startMic: async function () {
+          try {
+            if (!localVoiceStream) {
+              localVoiceStream = await navigator.mediaDevices.getUserMedia({
+                audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+                video: false
+              });
+            }
+            localVoiceStream.getAudioTracks().forEach(t => { t.enabled = true; });
+            // Gắn mic vào các kết nối peer đang có
+            Object.entries(voicePeers).forEach(([uid, pc]) => {
+              const senders = pc.getSenders();
+              localVoiceStream.getAudioTracks().forEach(track => {
+                const existing = senders.find(s => s.track && s.track.kind === 'audio');
+                if (existing) existing.replaceTrack(track).catch(() => {});
+                else pc.addTrack(track, localVoiceStream);
+              });
+            });
+            return true;
+          } catch (e) {
+            return false;
+          }
+        },
+        setMuted: function (muted) {
+          if (localVoiceStream) {
+            localVoiceStream.getAudioTracks().forEach(t => { t.enabled = !muted; });
+          }
+        },
+        connectPeer: async function (peerUid, isInitiator) {
+          try {
+            const pc = createVoicePeer(peerUid);
+            if (isInitiator) {
+              const offer = await pc.createOffer({ offerToReceiveAudio: true });
+              await pc.setLocalDescription(offer);
+              emitVoiceSignal(peerUid, 'offer', JSON.stringify(offer));
+            }
+          } catch (e) {}
+        },
+        handleSignal: async function (fromUid, type, payloadStr) {
+          try {
+            const pc = createVoicePeer(fromUid);
+            const data = JSON.parse(payloadStr);
+            if (type === 'offer') {
+              await pc.setRemoteDescription(new RTCSessionDescription(data));
+              const answer = await pc.createAnswer();
+              await pc.setLocalDescription(answer);
+              emitVoiceSignal(fromUid, 'answer', JSON.stringify(answer));
+            } else if (type === 'answer') {
+              if (pc.signalingState === 'have-local-offer') {
+                await pc.setRemoteDescription(new RTCSessionDescription(data));
+              }
+            } else if (type === 'ice') {
+              await pc.addIceCandidate(new RTCIceCandidate(data));
+            }
+          } catch (e) {}
+        },
+        disconnectPeer: function (peerUid) {
+          if (voicePeers[peerUid]) {
+            try { voicePeers[peerUid].close(); } catch (e) {}
+            delete voicePeers[peerUid];
+          }
+          if (voiceAudios[peerUid]) {
+            try { voiceAudios[peerUid].srcObject = null; voiceAudios[peerUid].remove(); } catch (e) {}
+            delete voiceAudios[peerUid];
+          }
+        },
+        leaveAll: function () {
+          Object.keys(voicePeers).forEach(uid => window.lotoVoice.disconnectPeer(uid));
+          if (localVoiceStream) {
+            localVoiceStream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} });
+            localVoiceStream = null;
+          }
+        }
+      };
+    })();
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

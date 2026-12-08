@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "1057688622020",
+    "firebase_url": "https://lototet-54e56-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "lototet-54e56",
+    "storage_bucket": "lototet-54e56.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1057688622020:android:c6fdf59589001a23a4ca91",
+        "android_client_info": {
+          "package_name": "com.lototet.lototet"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBRT-G5ud_UUtFa24_eZct3vYy7GGTO4cU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0c0d11; overscroll-behavior: none; }
+    canvas { display: block; width: 100%; height: 100%; cursor: pointer; touch-action: none; }
+  </style>
+</head>
+<body>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+(function () {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0d0f14);
+  scene.fog = new THREE.FogExp2(0x0d0f14, 0.022);
+
+  const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 120);
+  let lookAtY = 2.6;
+  function updateCameraForViewport() {
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    camera.aspect = aspect;
+    if (aspect < 0.85) {
+      // Điện thoại màn hình dọc: đặt TV 3D ở giữa trên rõ nét, ghế ở nửa dưới không bị che HUD
+      camera.fov = 60;
+      camera.position.set(0, 9.6, 20.5);
+      lookAtY = 3.2;
+    } else if (aspect < 1.2) {
+      // Máy tính bảng / cửa sổ vuông
+      camera.fov = 54;
+      camera.position.set(0, 11.2, 19.0);
+      lookAtY = 2.8;
+    } else {
+      // Desktop / màn hình ngang
+      camera.fov = 46;
+      camera.position.set(0, 10.5, 16.5);
+      lookAtY = 2.6;
+    }
+    camera.lookAt(0, lookAtY, -5.5);
+    camera.updateProjectionMatrix();
+  }
+  updateCameraForViewport();
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+
+  // Ánh sáng rạp ấm áp giống Wetube Ciné
+  scene.add(new THREE.AmbientLight(0xdbeafe, 0.55));
+  const screenGlow = new THREE.PointLight(0x38bdf8, 3.2, 28);
+  screenGlow.position.set(0, 5.2, -6.5);
+  scene.add(screenGlow);
+
+  const warmL = new THREE.PointLight(0xfde68a, 1.4, 24);
+  warmL.position.set(-10, 6, 2);
+  scene.add(warmL);
+  const warmR = new THREE.PointLight(0xfde68a, 1.4, 24);
+  warmR.position.set(10, 6, 2);
+  scene.add(warmR);
+
+  // Sàn rạp & bục sân khấu
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0x1c1e24, roughness: 0.85 });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(34, 34), floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  const stageMat = new THREE.MeshStandardMaterial({ color: 0x262932, roughness: 0.7 });
+  const stage = new THREE.Mesh(new THREE.BoxGeometry(20, 0.65, 5.5), stageMat);
+  stage.position.set(0, 0.32, -8.2);
+  stage.receiveShadow = true;
+  scene.add(stage);
+
+  // Tường sau & 2 tường bên có tấm tiêu âm + khe đèn LED vàng ấm y hệt mẫu
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x20232b, roughness: 0.88 });
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(28, 14, 0.5), wallMat);
+  backWall.position.set(0, 7, -11.2);
+  scene.add(backWall);
+
+  const sideWallL = new THREE.Mesh(new THREE.BoxGeometry(0.5, 14, 28), wallMat);
+  sideWallL.position.set(-13.2, 7, 1);
+  scene.add(sideWallL);
+
+  const sideWallR = new THREE.Mesh(new THREE.BoxGeometry(0.5, 14, 28), wallMat);
+  sideWallR.position.set(13.2, 7, 1);
+  scene.add(sideWallR);
+
+  const panelMat = new THREE.MeshStandardMaterial({ color: 0x3b3d46, roughness: 0.75 });
+  const ledMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+  for (let i = 0; i < 6; i++) {
+    const z = -7.5 + i * 3.4;
+    for (const side of [-1, 1]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.35, 7.6, 2.3), panelMat);
+      p.position.set(side * 12.85, 4.7, z);
+      scene.add(p);
+      const led = new THREE.Mesh(new THREE.BoxGeometry(0.08, 7.2, 0.08), ledMat);
+      led.position.set(side * 12.65, 4.7, z + 1.25);
+      scene.add(led);
+    }
+  }
+
+  // Màn hình TV chiếu phim 3D lớn (CanvasTexture cập nhật động theo bài hát + lyrics + sóng nhạc)
+  const screenCanvas = document.createElement('canvas');
+  screenCanvas.width = 1024;
+  screenCanvas.height = 576;
+  const sctx = screenCanvas.getContext('2d');
+  const screenTex = new THREE.CanvasTexture(screenCanvas);
+
+  const tvFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(13.8, 7.6, 0.35),
+    new THREE.MeshStandardMaterial({ color: 0x111318, metalness: 0.4, roughness: 0.4 })
+  );
+  tvFrame.position.set(0, 5.4, -10.8);
+  scene.add(tvFrame);
+
+  const tvScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(13.1, 7.0),
+    new THREE.MeshBasicMaterial({ map: screenTex })
+  );
+  tvScreen.position.set(0, 5.4, -10.61);
+  scene.add(tvScreen);
+
+  // Biển chữ phát sáng dưới màn hình
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 256; signCanvas.height = 48;
+  const sg = signCanvas.getContext('2d');
+  sg.fillStyle = '#090b10'; sg.fillRect(0, 0, 256, 48);
+  sg.fillStyle = '#e2e8f0'; sg.font = 'bold 20px Arial'; sg.textAlign = 'center';
+  sg.fillText('L Ô  T Ô  C I N É', 128, 31);
+  const signMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.4, 0.45),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(signCanvas) })
+  );
+  signMesh.position.set(0, 1.22, -10.6);
+  scene.add(signMesh);
+
+  // 2 Loa thùng 3D đứng 2 bên màn hình (có màng loa rung theo Bass!)
+  const woofers = [];
+  function createSpeaker(x) {
+    const g = new THREE.Group();
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(1.55, 4.5, 1.3),
+      new THREE.MeshStandardMaterial({ color: 0x2b2d34, roughness: 0.65 })
+    );
+    box.position.y = 2.9;
+    g.add(box);
+    [4.0, 2.3].forEach((y, idx) => {
+      const r = idx === 0 ? 0.46 : 0.58;
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(r, 0.06, 12, 28),
+        new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.5 })
+      );
+      ring.position.set(0, y, 0.66);
+      g.add(ring);
+      const cone = new THREE.Mesh(
+        new THREE.CircleGeometry(r * 0.9, 24),
+        new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.5 })
+      );
+      cone.position.set(0, y, 0.65);
+      g.add(cone);
+      woofers.push(cone);
+    });
+    g.position.set(x, 0, -9.7);
+    scene.add(g);
+  }
+  createSpeaker(-8.1);
+  createSpeaker(8.1);
+
+  // Bàn DJ 3D + 2 đĩa than quay + Nhân vật DJ Chibi 3D trên sân khấu!
+  const djGroup = new THREE.Group();
+  const djDesk = new THREE.Mesh(
+    new THREE.BoxGeometry(3.4, 1.05, 1.05),
+    new THREE.MeshStandardMaterial({ color: 0x181b24, metalness: 0.4, roughness: 0.35 })
+  );
+  djDesk.position.set(0, 1.18, -6.7);
+  djGroup.add(djDesk);
+  const djNeon = new THREE.Mesh(
+    new THREE.BoxGeometry(3.44, 0.08, 1.08),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+  );
+  djNeon.position.set(0, 1.7, -6.7);
+  djGroup.add(djNeon);
+
+  const decks = [];
+  [-0.95, 0.95].forEach((dx, idx) => {
+    const disc = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.42, 0.06, 24),
+      new THREE.MeshStandardMaterial({ color: 0x05070c, metalness: 0.6 })
+    );
+    disc.position.set(dx, 1.75, -6.7);
+    const dot = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.07, 0.06),
+      new THREE.MeshBasicMaterial({ color: idx === 0 ? 0x38bdf8 : 0xf472b6 })
+    );
+    disc.add(dot);
+    djGroup.add(disc);
+    decks.push(disc);
+  });
+  scene.add(djGroup);
+
+  // Hàm tạo nhân vật người Chibi 3D cute (phong cách Wetube Ciné blocky-smooth!)
+  const shirtColors = [0x38bdf8, 0xf9a8d4, 0xa78bfa, 0x6ee7b7, 0xfde68a, 0xfb923c, 0xf472b6];
+  const hairColors = [0x27272a, 0x452b1b, 0x1e1b4b, 0x713f12];
+
+  function createChibiHuman(shirtHex, hairHex, isDj, labelText) {
+    const g = new THREE.Group();
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xfde0c8, roughness: 0.6 });
+    const shirtMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.55 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.7 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 });
+
+    // Thân áo
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.78, 0.42), shirtMat);
+    torso.position.y = 0.85;
+    g.add(torso);
+
+    // 2 chân
+    [-0.17, 0.17].forEach(lx => {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.52, 0.28), pantsMat);
+      leg.position.set(lx, 0.26, isDj ? 0 : 0.12);
+      g.add(leg);
+    });
+
+    // 2 tay
+    [-0.45, 0.45].forEach(ax => {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.22), shirtMat);
+      arm.position.set(ax, 0.86, 0);
+      if (isDj) arm.rotation.x = -0.7;
+      g.add(arm);
+    });
+
+    // Đầu tròn khối cute
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 18, 16), skinMat);
+    head.position.y = 1.56;
+    g.add(head);
+
+    // Mái tóc ôm đầu
+    const hair = new THREE.Mesh(
+      new THREE.SphereGeometry(0.38, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62),
+      hairMat
+    );
+    hair.position.y = 1.6;
+    g.add(hair);
+
+    // Tai nghe DJ nếu là DJ
+    if (isDj) {
+      const band = new THREE.Mesh(
+        new THREE.TorusGeometry(0.4, 0.045, 10, 24, Math.PI),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+      );
+      band.position.y = 1.6;
+      g.add(band);
+      [-0.4, 0.4].forEach(ex => {
+        const cup = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.12, 0.12, 0.1, 14),
+          new THREE.MeshBasicMaterial({ color: 0xf472b6 })
+        );
+        cup.rotation.z = Math.PI / 2;
+        cup.position.set(ex, 1.56, 0);
+        g.add(cup);
+      });
+    }
+
+    // Bảng tên nổi phía trên đầu
+    if (labelText) {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 56;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+      ctx.beginPath(); ctx.roundRect(8, 6, 240, 44, 18); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 22px Arial';
+      ctx.textAlign = 'center';
+      ctx.fillText(labelText.slice(0, 14), 128, 36);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true }));
+      sp.scale.set(1.5, 0.34, 1);
+      sp.position.y = 2.25;
+      g.add(sp);
+    }
+
+    return g;
+  }
+
+  // Đặt nhân vật DJ Chibi đứng sau bàn DJ
+  const djAvatar = createChibiHuman(0xec4899, 0x18181b, true, '🎧 DJ LÔ TÔ');
+  djAvatar.position.set(0, 0.65, -7.55);
+  scene.add(djAvatar);
+
+  // 48 Ghế rạp chiếu 3D Y HỆT MẪU (Cụm trái 2 | Lối đi | Cụm giữa 4 | Lối đi | Cụm phải 2) x 6 hàng!
+  const seatMeshes = [];
+  const seatPositions = [];
+  const avatarMap = {};
+  const seatGroup = new THREE.Group();
+  scene.add(seatGroup);
+
+  const chairBaseMat = new THREE.MeshStandardMaterial({ color: 0x3b4846, roughness: 0.72 });
+  const chairMineMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.55 });
+  const chairArmMat = new THREE.MeshStandardMaterial({ color: 0x26302f, roughness: 0.8 });
+
+  function buildCinemaChair(seatIndex, x, y, z, rotY) {
+    const chair = new THREE.Group();
+    const cushion = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.34, 0.95), chairBaseMat.clone());
+    cushion.position.set(0, 0.25, 0.08);
+    cushion.userData.seatIndex = seatIndex;
+    chair.add(cushion);
+
+    const backrest = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.92, 0.26), chairBaseMat.clone());
+    backrest.position.set(0, 0.68, 0.44);
+    backrest.userData.seatIndex = seatIndex;
+    chair.add(backrest);
+
+    [-0.58, 0.58].forEach(ax => {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.58, 0.98), chairArmMat);
+      arm.position.set(ax, 0.42, 0.08);
+      arm.userData.seatIndex = seatIndex;
+      chair.add(arm);
+    });
+
+    chair.position.set(x, y, z);
+    chair.rotation.y = rotY;
+    chair.userData.seatIndex = seatIndex;
+    seatGroup.add(chair);
+    seatMeshes.push(cushion, backrest);
+    seatPositions[seatIndex] = { chair, x, y, z, rotY, cushion, backrest };
+  }
+
+  let idx = 0;
+  for (let row = 0; row < 6; row++) {
+    const z = -2.2 + row * 2.25;
+    const y = row * 0.22; // bậc rạp chiếu dốc dần lên giống rạp thật!
+    // Cụm trái: 2 ghế hơi xoay vào màn hình
+    buildCinemaChair(idx++, -7.4, y, z + 0.35, 0.2);
+    buildCinemaChair(idx++, -5.9, y, z + 0.05, 0.2);
+    // Cụm giữa: 4 ghế
+    buildCinemaChair(idx++, -2.35, y, z, 0);
+    buildCinemaChair(idx++, -0.8, y, z, 0);
+    buildCinemaChair(idx++, 0.8, y, z, 0);
+    buildCinemaChair(idx++, 2.35, y, z, 0);
+    // Cụm phải: 2 ghế hơi xoay vào màn hình
+    buildCinemaChair(idx++, 5.9, y, z + 0.05, -0.2);
+    buildCinemaChair(idx++, 7.4, y, z + 0.35, -0.2);
+  }
+
+  // 10 Tia đèn Laser 3D phóng từ quả cầu gương trên trần xuống khán phòng y hệt mẫu!
+  const laserOrigin = new THREE.Vector3(0, 9.6, -7.8);
+  const discoBall = new THREE.Mesh(
+    new THREE.SphereGeometry(0.38, 16, 16),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.9, roughness: 0.1 })
+  );
+  discoBall.position.copy(laserOrigin);
+  scene.add(discoBall);
+
+  const laserColors = [0x38bdf8, 0xf472b6, 0x4ade80, 0xfbbf24, 0xa78bfa, 0xfb7185, 0x22d3ee, 0xfde047, 0x60a5fa, 0x34d399];
+  const lasers = [];
+  const laserGroup = new THREE.Group();
+  scene.add(laserGroup);
+
+  for (let i = 0; i < laserColors.length; i++) {
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.03, 0.075, 24, 8),
+      new THREE.MeshBasicMaterial({ color: laserColors[i], transparent: true, opacity: 0.42 })
+    );
+    beam.position.copy(laserOrigin);
+    laserGroup.add(beam);
+    lasers.push(beam);
+  }
+
+  // Trạng thái hiện tại đồng bộ từ Flutter
+  let state = {
+    title: 'YÊU EM NHƯNG KHÔNG VỚI TỚI x VỞ KỊCH CỦA EM',
+    artist: 'DC Tâm x SS x AM Remix',
+    lyrics: 'Đợi anh là điều duy nhất... ♪',
+    playing: true,
+    laserOn: true,
+    myUid: '',
+    mediaUrl: '',
+    mediaType: '', // 'video' | 'audio' | ''
+    coverUrl: '',
+    youtubeId: '',
+    seats: {}
+  };
+
+  // Trình phát Video (MP4/WebM) & Audio (MP3/WAV) gắn vào DOM để Chrome luôn phát đủ âm thanh!
+  const videoEl = document.createElement('video');
+  videoEl.crossOrigin = 'anonymous';
+  videoEl.playsInline = true;
+  videoEl.loop = false;
+  videoEl.volume = 1.0;
+  videoEl.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-10px;top:-10px;';
+  document.body.appendChild(videoEl);
+  videoEl.onended = () => window.parent.postMessage({ type: 'mediaEnded' }, '*');
+
+  const audioEl = document.createElement('audio');
+  audioEl.crossOrigin = 'anonymous';
+  audioEl.loop = false;
+  audioEl.volume = 1.0;
+  audioEl.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-10px;top:-10px;';
+  document.body.appendChild(audioEl);
+  audioEl.onended = () => window.parent.postMessage({ type: 'mediaEnded' }, '*');
+
+  // Trình phát YouTube thật khớp chính xác khung màn hình TV 3D (có hình HD + âm thanh thật!)
+  const ytFrame = document.createElement('iframe');
+  ytFrame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen';
+  ytFrame.referrerPolicy = 'strict-origin-when-cross-origin';
+  ytFrame.allowFullscreen = true;
+  ytFrame.style.cssText = 'position:fixed;display:none;border:none;border-radius:6px;z-index:5;background:#000;';
+  document.body.appendChild(ytFrame);
+
+  // Nút nổi bật tiếng nếu trình duyệt chặn tự phát âm thanh
+  const unmuteBtn = document.createElement('button');
+  unmuteBtn.textContent = '🔊 Bấm vào đây để bật âm thanh';
+  unmuteBtn.style.cssText = 'position:fixed;display:none;left:50%;top:18%;transform:translateX(-50%);z-index:20;background:#0f766e;color:#fff;border:1px solid #5eead4;border-radius:999px;padding:8px 18px;font:bold 13px Arial;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,0.5);';
+  document.body.appendChild(unmuteBtn);
+
+  function unlockAudioNow() {
+    unmuteBtn.style.display = 'none';
+    if (currentMediaType === 'video' && currentMediaUrl) {
+      videoEl.muted = false;
+      videoEl.volume = 1.0;
+      if (state.playing) videoEl.play().catch(() => {});
+    } else if (currentMediaType === 'audio' && currentMediaUrl) {
+      audioEl.muted = false;
+      audioEl.volume = 1.0;
+      if (state.playing) audioEl.play().catch(() => {});
+    }
+    if (currentYoutubeId && ytFrame.contentWindow) {
+      ytFrame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'unMute', args: [] }), '*');
+      ytFrame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [100] }), '*');
+      if (state.playing) {
+        ytFrame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*');
+      }
+    }
+  }
+  unmuteBtn.addEventListener('click', (e) => { e.stopPropagation(); unlockAudioNow(); });
+
+  function tryPlayWithAudio(el) {
+    el.muted = false;
+    el.volume = 1.0;
+    const p = el.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {
+        // Chrome chặn autoplay có tiếng -> tạm phát không tiếng & hiện nút bật tiếng 1 chạm!
+        el.muted = true;
+        el.play().catch(() => {});
+        unmuteBtn.style.display = 'block';
+      });
+    }
+  }
+
+  let currentMediaUrl = '';
+  let currentMediaType = '';
+  let currentYoutubeId = '';
+  let coverImg = null;
+  let currentCoverUrl = '';
+
+  function syncMedia() {
+    const url = state.mediaUrl || '';
+    const mType = state.mediaType || '';
+    const cUrl = state.coverUrl || '';
+    const ytId = state.youtubeId || '';
+
+    if (cUrl !== currentCoverUrl) {
+      currentCoverUrl = cUrl;
+      if (cUrl) {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => { coverImg = img; };
+        img.onerror = () => { coverImg = null; };
+        img.src = cUrl;
+      } else {
+        coverImg = null;
+      }
+    }
+
+    // Đồng bộ trình phát YouTube thật (đủ origin + strict-origin-when-cross-origin để không bị lỗi 153 trên điện thoại!)
+    if (ytId !== currentYoutubeId) {
+      currentYoutubeId = ytId;
+      if (ytId) {
+        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+        const orig = encodeURIComponent(window.location.origin);
+        ytFrame.src = `https://www.youtube.com/embed/${encodeURIComponent(ytId)}?autoplay=1&mute=${isMobile ? 1 : 0}&rel=0&playsinline=1&enablejsapi=1&origin=${orig}&widget_referrer=${orig}`;
+        ytFrame.style.display = 'block';
+        if (isMobile) unmuteBtn.style.display = 'block';
+      } else {
+        ytFrame.src = '';
+        ytFrame.style.display = 'none';
+      }
+    } else if (currentYoutubeId && ytFrame.contentWindow) {
+      ytFrame.contentWindow.postMessage(
+        JSON.stringify({ event: 'command', func: state.playing ? 'playVideo' : 'pauseVideo', args: [] }),
+        '*'
+      );
+      if (state.playing) {
+        ytFrame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'unMute', args: [] }), '*');
+      }
+    }
+
+    if (url !== currentMediaUrl || mType !== currentMediaType) {
+      currentMediaUrl = url;
+      currentMediaType = mType;
+      videoEl.pause();
+      videoEl.removeAttribute('src');
+      videoEl.load();
+      audioEl.pause();
+      audioEl.removeAttribute('src');
+      audioEl.load();
+      unmuteBtn.style.display = 'none';
+
+      if (url && mType === 'video') {
+        videoEl.src = url;
+        if (state.playing) tryPlayWithAudio(videoEl);
+      } else if (url && mType === 'audio') {
+        audioEl.src = url;
+        if (state.playing) tryPlayWithAudio(audioEl);
+      }
+    } else {
+      if (currentMediaType === 'video' && currentMediaUrl) {
+        if (state.playing && videoEl.paused) tryPlayWithAudio(videoEl);
+        else if (!state.playing && !videoEl.paused) videoEl.pause();
+      } else if (currentMediaType === 'audio' && currentMediaUrl) {
+        if (state.playing && audioEl.paused) tryPlayWithAudio(audioEl);
+        else if (!state.playing && !audioEl.paused) audioEl.pause();
+      }
+    }
+  }
+
+  // Chiếu tọa độ 3D của khung màn hình TV ra 2D để đặt YouTube iframe khớp khít từng pixel!
+  const tvTopLeft = new THREE.Vector3(-6.55, 8.9, -10.61);
+  const tvBotRight = new THREE.Vector3(6.55, 1.9, -10.61);
+  function positionYoutubeOverlay() {
+    if (!currentYoutubeId || ytFrame.style.display === 'none') return;
+    const tl = tvTopLeft.clone().project(camera);
+    const br = tvBotRight.clone().project(camera);
+    const x1 = (tl.x * 0.5 + 0.5) * window.innerWidth;
+    const y1 = (-tl.y * 0.5 + 0.5) * window.innerHeight;
+    const x2 = (br.x * 0.5 + 0.5) * window.innerWidth;
+    const y2 = (-br.y * 0.5 + 0.5) * window.innerHeight;
+    ytFrame.style.left = Math.round(x1) + 'px';
+    ytFrame.style.top = Math.round(y1) + 'px';
+    ytFrame.style.width = Math.max(120, Math.round(x2 - x1)) + 'px';
+    ytFrame.style.height = Math.max(70, Math.round(y2 - y1)) + 'px';
+  }
+
+  function syncSeats() {
+    // Xóa avatar cũ
+    Object.values(avatarMap).forEach(av => scene.remove(av));
+    for (const k in avatarMap) delete avatarMap[k];
+
+    seatPositions.forEach((sp, i) => {
+      const occ = state.seats[String(i)];
+      const isMe = occ && occ.uid === state.myUid;
+      sp.backrest.material.color.setHex(isMe ? 0x0f766e : (occ ? 0x4c5d5a : 0x3b4846));
+      sp.cushion.material.color.setHex(isMe ? 0x14b8a6 : 0x3b4846);
+      if (occ) {
+        const sc = shirtColors[(occ.shirtIdx || i) % shirtColors.length];
+        const hc = hairColors[i % hairColors.length];
+        const human = createChibiHuman(sc, hc, false, occ.name || 'Khán giả');
+        human.position.set(sp.x, sp.y + 0.16, sp.z);
+        human.rotation.y = sp.rotY;
+        scene.add(human);
+        avatarMap[i] = human;
+      }
+    });
+  }
+
+  // Vẽ màn hình TV động 60fps (hỗ trợ chiếu Video MP4/WebM thật hoặc ảnh bìa + đĩa xoay!)
+  function drawScreen(time) {
+    const w = 1024, h = 576;
+
+    // Nếu đang phát Video MP4/WebM thật -> chiếu trực tiếp lên màn hình TV 3D!
+    if (currentMediaType === 'video' && currentMediaUrl && videoEl.readyState >= 2) {
+      sctx.fillStyle = '#000000';
+      sctx.fillRect(0, 0, w, h);
+      const vw = videoEl.videoWidth || w;
+      const vh = videoEl.videoHeight || h;
+      const scale = Math.min(w / vw, h / vh);
+      const dw = vw * scale, dh = vh * scale;
+      sctx.drawImage(videoEl, (w - dw) / 2, (h - dh) / 2, dw, dh);
+
+      // Thanh tiêu đề mờ phía dưới video
+      const bar = sctx.createLinearGradient(0, h - 90, 0, h);
+      bar.addColorStop(0, 'rgba(0,0,0,0)');
+      bar.addColorStop(1, 'rgba(0,0,0,0.78)');
+      sctx.fillStyle = bar;
+      sctx.fillRect(0, h - 90, w, 90);
+      sctx.fillStyle = '#ffffff';
+      sctx.font = 'bold 26px Arial';
+      sctx.fillText((state.title || '').slice(0, 48), 28, h - 26);
+      screenTex.needsUpdate = true;
+      return;
+    }
+
+    const grd = sctx.createLinearGradient(0, 0, w, h);
+    grd.addColorStop(0, '#0f172a');
+    grd.addColorStop(0.55, '#1e3a5f');
+    grd.addColorStop(1, '#090d16');
+    sctx.fillStyle = grd;
+    sctx.fillRect(0, 0, w, h);
+
+    // Hạt sao lấp lánh nền MV giống mẫu
+    for (let i = 0; i < 38; i++) {
+      const sx = ((i * 97 + time * 18) % w);
+      const sy = ((i * 61 + Math.sin(time + i) * 14) % h);
+      sctx.fillStyle = `rgba(255,255,255,${0.25 + 0.4 * Math.abs(Math.sin(time * 2 + i))})`;
+      sctx.beginPath(); sctx.arc(sx, sy, (i % 3) + 1.5, 0, Math.PI * 2); sctx.fill();
+    }
+
+    // Khung bìa album phát sáng bên trái màn hình TV (ảnh thật nếu có, hoặc đĩa than xoay)
+    sctx.save();
+    sctx.beginPath(); sctx.roundRect(68, 76, 360, 390, 26); sctx.clip();
+    if (coverImg) {
+      sctx.drawImage(coverImg, 68, 76, 360, 390);
+    } else {
+      const cg = sctx.createLinearGradient(68, 76, 428, 466);
+      cg.addColorStop(0, '#0f766e'); cg.addColorStop(0.5, '#0284c7'); cg.addColorStop(1, '#7c3aed');
+      sctx.fillStyle = cg; sctx.fillRect(68, 76, 360, 390);
+      // Đĩa than lớn bên trong bìa
+      sctx.translate(248, 255);
+      if (state.playing) sctx.rotate(time * 1.4);
+      sctx.fillStyle = '#090b10'; sctx.beginPath(); sctx.arc(0, 0, 128, 0, Math.PI * 2); sctx.fill();
+      sctx.strokeStyle = '#38bdf8'; sctx.lineWidth = 6; sctx.stroke();
+      sctx.fillStyle = '#f59e0b'; sctx.beginPath(); sctx.arc(0, 0, 44, 0, Math.PI * 2); sctx.fill();
+      sctx.fillStyle = '#fff'; sctx.beginPath(); sctx.arc(0, 0, 14, 0, Math.PI * 2); sctx.fill();
+    }
+    sctx.restore();
+
+    sctx.strokeStyle = 'rgba(125,211,252,0.55)';
+    sctx.lineWidth = 4;
+    sctx.beginPath(); sctx.roundRect(68, 76, 360, 390, 26); sctx.stroke();
+
+    // Tên bài hát lớn + Artist + LYRICS bên phải y hệt mẫu Wetube Ciné
+    sctx.fillStyle = '#ffffff';
+    sctx.font = '900 44px Arial';
+    const words = (state.title || '').split(' ');
+    let line = '', y = 155;
+    for (const word of words) {
+      const test = line + word + ' ';
+      if (sctx.measureText(test).width > 500 && line) {
+        sctx.fillText(line.trim(), 468, y);
+        line = word + ' ';
+        y += 54;
+      } else line = test;
+    }
+    if (line) sctx.fillText(line.trim(), 468, y);
+
+    sctx.fillStyle = '#38bdf8';
+    sctx.font = 'bold 24px Arial';
+    sctx.fillText(state.artist || '', 468, y + 42);
+
+    sctx.fillStyle = '#cbd5e1';
+    sctx.font = 'bold 22px Arial';
+    sctx.fillText('LYRICS:', 468, y + 92);
+    sctx.fillStyle = '#7dd3fc';
+    sctx.font = 'italic 23px Arial';
+    (state.lyrics || '').split('\n').forEach((ln, idx) => {
+      sctx.fillText(ln, 468, y + 128 + idx * 34);
+    });
+
+    // Sóng âm Equalizer cuối màn hình TV
+    for (let i = 0; i < 28; i++) {
+      const bh = state.playing ? 12 + 44 * (0.5 + 0.5 * Math.sin(time * 8 + i * 0.55)) : 8;
+      sctx.fillStyle = i % 2 === 0 ? '#38bdf8' : '#f472b6';
+      sctx.fillRect(68 + i * 32, 535 - bh, 18, bh);
+    }
+
+    screenTex.needsUpdate = true;
+  }
+
+  // Click chuột vào ghế 3D -> gửi seatIndex về Flutter!
+  const raycaster = new THREE.Raycaster();
+  const mouse = new THREE.Vector2();
+  let targetCamX = 0;
+
+  window.addEventListener('mousemove', (e) => {
+    targetCamX = ((e.clientX / window.innerWidth) - 0.5) * 2.4;
+  });
+
+  window.addEventListener('touchmove', (e) => {
+    if (e.touches && e.touches.length > 0) {
+      targetCamX = ((e.touches[0].clientX / window.innerWidth) - 0.5) * 3.0;
+    }
+  }, { passive: true });
+
+  window.addEventListener('click', (e) => {
+    // Mọi cú chạm vào rạp đều tự động mở khóa âm thanh nếu trình duyệt từng chặn
+    if (videoEl.muted || audioEl.muted) unlockAudioNow();
+    mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+    mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    raycaster.setFromCamera(mouse, camera);
+    const hits = raycaster.intersectObjects(seatMeshes, false);
+    if (hits.length > 0) {
+      const seatIndex = hits[0].object.userData.seatIndex;
+      if (typeof seatIndex === 'number') {
+        window.parent.postMessage({ type: 'seatClick', seat: seatIndex }, '*');
+      }
+    }
+  });
+
+  window.addEventListener('message', (ev) => {
+    const d = ev.data;
+    if (!d || d.type !== 'syncTheater') return;
+    state = Object.assign(state, d.payload || {});
+    laserGroup.visible = !!state.laserOn && !!state.playing;
+    syncMedia();
+    syncSeats();
+  });
+
+  window.addEventListener('resize', () => {
+    updateCameraForViewport();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // Vòng lặp render 3D 60fps
+  const clock = new THREE.Clock();
+  function animate() {
+    requestAnimationFrame(animate);
+    const t = clock.getElapsedTime();
+
+    // Camera xoay nhẹ theo chuột tạo chiều sâu 3D cực đã
+    camera.position.x += (targetCamX - camera.position.x) * 0.04;
+    camera.lookAt(0, lookAtY, -5.5);
+
+    // Khớp khung YouTube player với màn hình TV 3D (nếu đang chiếu YouTube)
+    positionYoutubeOverlay();
+
+    // Vẽ màn hình TV
+    drawScreen(t);
+
+    // Màng loa Bass rung & bàn DJ quay
+    const beat = state.playing ? Math.abs(Math.sin(t * 7.2)) : 0;
+    woofers.forEach(w => w.scale.setScalar(1 + beat * 0.12));
+    if (state.playing) {
+      decks[0].rotation.y = t * 2.5;
+      decks[1].rotation.y = -t * 2.5;
+      djAvatar.position.y = 0.65 + beat * 0.16;
+      discoBall.rotation.y = t * 0.8;
+    }
+
+    // Nhân vật ngồi ghế nhún nhảy theo nhạc
+    Object.entries(avatarMap).forEach(([k, av]) => {
+      const base = seatPositions[Number(k)];
+      if (base) av.position.y = base.y + 0.16 + (state.playing ? Math.abs(Math.sin(t * 6.5 + Number(k))) * 0.14 : 0);
+    });
+
+    // Tia Laser quét trong không gian 3D
+    if (laserGroup.visible) {
+      lasers.forEach((beam, i) => {
+        const angleX = 0.42 + Math.sin(t * 1.4 + i) * 0.22;
+        const angleZ = ((i - 4.5) * 0.18) + Math.cos(t * 1.1 + i * 0.7) * 0.14;
+        beam.rotation.set(angleX, 0, angleZ);
+        beam.position.copy(laserOrigin).add(new THREE.Vector3(Math.sin(angleZ) * -10, -10.5, Math.sin(angleX) * 10));
+      });
+    }
+
+    renderer.render(scene, camera);
+  }
+  animate();
+  window.parent.postMessage({ type: 'cinemaReady' }, '*');
+})();
+</script>
+</body>
+</html>

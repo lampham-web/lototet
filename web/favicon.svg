@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <radialGradient id="ball" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="48%" stop-color="#0F766E"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </radialGradient>
+    <linearGradient id="goldRing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <circle cx="64" cy="64" r="58" fill="url(#ball)" stroke="url(#goldRing)" stroke-width="6"/>
+  <ellipse cx="46" cy="34" rx="22" ry="11" fill="white" opacity="0.28" transform="rotate(-22 46 34)"/>
+  <circle cx="64" cy="64" r="34" fill="#FFFFFF"/>
+  <text x="64" y="76" text-anchor="middle" font-family="Arial, sans-serif" font-weight="900" font-size="38" fill="#0F766E">88</text>
+</svg>
